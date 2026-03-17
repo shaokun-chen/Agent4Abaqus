@@ -11,7 +11,7 @@ import sys
 import json
 import time
 from pathlib import Path
-from typing import Optional, Dict, Any
+from typing import Optional, Dict, Any, List
 
 # 添加项目路径
 project_root = Path(__file__).parent.parent
@@ -93,7 +93,7 @@ class AbaqusAgent:
         
         return plan
 
-    def confirm_plan(self, plan: dict) -> tuple[bool, str]:
+    def confirm_plan(self, plan: dict) -> tuple[bool, dict]:
         """
         显示规划摘要并等待用户确认
 
@@ -103,8 +103,7 @@ class AbaqusAgent:
         Returns:
             (是否确认, 修改后的plan)
         """
-        summary = self.planner.format_plan_summary(plan)
-        print(summary)
+        print(json.dumps(plan, indent=2, ensure_ascii=False))
         
         print("\n请确认以上仿真参数是否正确?")
         print("  输入 'y' 或 'yes' 确认并继续")
@@ -123,6 +122,64 @@ class AbaqusAgent:
             return False, {}
         else:
             return False, user_response
+
+    def confirm_plan_with_refine(self, task_plan: dict) -> tuple[bool, dict]:
+        """
+        确认计划并支持多轮调整
+
+        Args:
+            task_plan: 初始任务计划
+
+        Returns:
+            (是否确认, 最终的task_plan)
+        """
+        max_adjustments = 3
+        adjustment_count = 0
+        
+        while True:
+            print(json.dumps(task_plan, indent=2, ensure_ascii=False))
+            
+            print("\n请确认以上仿真参数是否正确?")
+            print("  输入 'y' 或 'yes' 确认并继续")
+            print("  输入修改意见来调整参数")
+            print("  输入 'q' 或 'quit' 取消本次操作")
+            print("  您也可以直接修改 demand.json 文件后按 y 确认")
+            
+            user_response = input("\n> ").strip()
+            
+            if user_response.lower() in ['y', 'yes', '是']:
+                demand_path = self.workspace / "demand.json"
+                with open(demand_path, 'r', encoding='utf-8') as f:
+                    updated_plan = json.load(f)
+                return True, updated_plan
+            
+            elif user_response.lower() in ['q', 'quit', '取消', '退出']:
+                return False, {}
+            
+            elif adjustment_count >= max_adjustments:
+                print("\n已达到最大调整次数(" + str(max_adjustments) + "次)，请确认是否继续?")
+                print("  输入 'y' 确认当前参数")
+                print("  输入其他内容取消")
+                final_response = input("> ").strip()
+                if final_response.lower() in ['y', 'yes', '是']:
+                    demand_path = self.workspace / "demand.json"
+                    with open(demand_path, 'r', encoding='utf-8') as f:
+                        updated_plan = json.load(f)
+                    return True, updated_plan
+                else:
+                    return False, {}
+            
+            else:
+                print("\n正在根据您的反馈调整参数...")
+                task_plan = self.planner.refine_plan(task_plan, user_response)
+                
+                demand_path = self.workspace / "demand.json"
+                with open(demand_path, 'w', encoding='utf-8') as f:
+                    json.dump(task_plan, f, ensure_ascii=False, indent=2)
+                print("需求文件已更新: " + str(demand_path))
+                
+                adjustment_count += 1
+                print("\n已进行 " + str(adjustment_count) + " 轮参数调整")
 
     def generate_code(self, task_plan: dict, case_name: Optional[str] = None) -> str:
         """
@@ -276,13 +333,15 @@ class AbaqusAgent:
         
         return result
 
-    def run_analysis(self, job_name: Optional[str] = None, case_name: Optional[str] = None) -> dict:
+    def run_analysis(self, job_name: Optional[str] = None, case_name: Optional[str] = None, task_plan: Optional[Dict[str, Any]] = None, max_retries: Optional[int] = None) -> dict:
         """
         运行分析
 
         Args:
             job_name: 作业名称
             case_name: 案例名称
+            task_plan: 任务计划（用于重试时重新生成脚本）
+            max_retries: 最大重试次数（默认从配置读取）
 
         Returns:
             执行结果
@@ -297,34 +356,202 @@ class AbaqusAgent:
         if not job_name:
             job_name = "Job-" + self.current_case
 
+        if max_retries is None:
+            max_retries = config.get_max_retries()
+
         print("\n" + "=" * 50)
-        print(f"正在运行分析作业: {job_name}")
+        print("Running analysis job: " + job_name)
         print("=" * 50)
 
         case_dir = self.workspace
+        model_name = self.current_case
+        if task_plan:
+            model_name = task_plan.get("model_name", self.current_case)
 
-        # 生成作业提交脚本
-        job_script = self.code_generator.generate_job_script(self.current_case, job_name)
-        job_script_path = case_dir / "abq_submit_job.py"
+        retry_count = 0
+        last_error = None
+        
+        while retry_count <= max_retries:
+            if retry_count > 0:
+                print("\nRetry " + str(retry_count) + "/" + str(max_retries))
+                if last_error:
+                    print("Previous error: " + last_error[:500])
+            
+            job_script = self.code_generator.generate_job_script(model_name, job_name)
+            job_script_path = case_dir / "abq_submit_job.py"
 
-        with open(job_script_path, 'w', encoding='utf-8') as f:
-            f.write(job_script)
+            with open(job_script_path, 'w', encoding='utf-8') as f:
+                f.write(job_script)
 
-        # 运行作业
-        result = self.executor.run_job(job_name, str(case_dir))
+            result = self.executor.run_job(job_name, str(case_dir))
 
-        if result.get('success'):
-            print("Job " + job_name + " completed successfully!")
-            result["job_name"] = job_name
-        else:
-            error_info = result.get('error', '')
-            if not error_info and result.get('stderr'):
-                error_info = result.get('stderr')
-            elif not error_info and result.get('stdout'):
-                error_info = result.get('stdout')
-            print("Job execution failed: " + error_info)
+            dat_file = case_dir / (job_name + ".dat")
+            msg_file = case_dir / (job_name + ".msg")
+            sta_file = case_dir / (job_name + ".sta")
+            
+            job_success = result.get('success', False)
+            solver_errors = self._check_solver_errors(dat_file, msg_file)
+            
+            if job_success and not solver_errors:
+                print("Job " + job_name + " completed successfully!")
+                result["job_name"] = job_name
+                result["retries"] = retry_count
+                return result
+            
+            error_parts = []
+            if not job_success:
+                error_parts.append("Job execution failed")
+                if result.get('error'):
+                    error_parts.append(result.get('error'))
+                if result.get('stderr'):
+                    error_parts.append("STDERR: " + result.get('stderr'))
+            
+            if solver_errors:
+                error_parts.append("Solver Errors found in .dat/.msg file")
+                error_parts.extend(solver_errors[:10])
+            
+            last_error = "\n".join(error_parts)
+            print("Analysis failed: " + last_error[:500])
+            
+            if retry_count >= max_retries:
+                print("Max retries reached")
+                return {
+                    "success": False,
+                    "error": last_error,
+                    "retries": retry_count
+                }
+            
+            retry_count += 1
+            
+            if task_plan:
+                print("Generating fix script...")
+                fix_script = self._generate_fix_script(
+                    task_plan, 
+                    last_error, 
+                    str(case_dir),
+                    model_name
+                )
+                
+                fix_script_path = case_dir / "abq_modify.py"
+                with open(fix_script_path, 'w', encoding='utf-8') as f:
+                    f.write(fix_script)
+                print("Fix script saved: " + str(fix_script_path))
+                
+                print("Running fix script...")
+                fix_result = self.executor.run_cae_script(
+                    str(fix_script_path), 
+                    working_dir=str(case_dir)
+                )
+                
+                if not fix_result.get('success'):
+                    print("Fix script execution failed: " + str(fix_result.get('error', ''))[:200])
+                    continue
+        
+        return {"success": False, "error": last_error, "retries": retry_count}
 
-        return result
+    def _check_solver_errors(self, dat_file: Path, msg_file: Path) -> List[str]:
+        """检查求解器错误
+        
+        Args:
+            dat_file: .dat 文件路径
+            msg_file: .msg 文件路径
+            
+        Returns:
+            错误列表
+        """
+        errors = []
+        error_keywords = ["ERROR", "FATAL", "INVALID", "WARNING"]
+        
+        for file_path in [dat_file, msg_file]:
+            if not file_path.exists():
+                continue
+            
+            try:
+                with open(file_path, 'r', encoding='utf-8', errors='ignore') as f:
+                    content = f.read()
+                
+                for line in content.split('\n'):
+                    line_upper = line.upper()
+                    if any(kw in line_upper for kw in error_keywords):
+                        if len(line.strip()) > 10:
+                            errors.append(line.strip())
+            except Exception:
+                pass
+        
+        return errors
+
+    def _generate_fix_script(self, task_plan: Dict[str, Any], error: str, working_dir: str, model_name: str) -> str:
+        """生成修复脚本
+        
+        Args:
+            task_plan: 任务计划
+            error: 错误信息
+            working_dir: 工作目录
+            model_name: 模型名称
+            
+        Returns:
+            修复脚本内容
+        """
+        from agent.code_generator import get_required_modules
+        
+        modules = get_required_modules(task_plan)
+        detected_stage = self.code_generator._detect_error_stage(error)
+        
+        skills_content = ""
+        if detected_stage:
+            skills_content = self.code_generator._load_stage_skills(detected_stage)
+        
+        if not skills_content:
+            skills_content = self.code_generator._load_skills()
+        
+        cae_file = Path(working_dir) / (model_name + ".cae")
+        
+        prompt = f"""
+You need to fix an ABAQUS analysis error. 
+
+## Task Plan (JSON)
+{json.dumps(task_plan, indent=2, ensure_ascii=False)}
+
+## Error Message
+```
+{error}
+```
+
+## CAE File
+{cae_file.name}
+
+## Problem Analysis
+The analysis failed with the above error. You need to:
+1. Analyze the error message
+2. Modify the existing model to fix the error
+3. Generate an ABAQUS Python script (abq_modify.py) that:
+   - Opens the existing CAE file: mdb.openAbaqus('{cae_file.name}')
+   - Loads the model: mdb.models['{model_name}']
+   - Makes the necessary corrections to fix the error
+   - Saves the CAE file
+
+## Skills Reference
+{skills_content}
+
+## Important
+- This is a MODIFY script, NOT a new model creation
+- Use mdb.openAbaqus() to open existing CAE
+- Only modify the problematic parts
+- After modification, save with: mdb.saveAs('{model_name}')
+- Output ONLY the Python code, no explanations
+"""
+        
+        response = self.code_generator.client.chat.completions.create(
+            model=self.code_generator.model,
+            messages=[
+                {"role": "system", "content": "You are an ABAQUS Python scripting expert."},
+                {"role": "user", "content": prompt}
+            ],
+            temperature=0.3,
+            max_tokens=4000
+        )
+        
+        return response.choices[0].message.content
 
     def read_results(self, job_name: Optional[str] = None, case_name: Optional[str] = None) -> dict:
         """
@@ -550,33 +777,62 @@ class AbaqusAgent:
             
             model_name = plan.get("model_name", case_name)
 
-            # 2. 交互确认
-            confirmed, feedback = self.confirm_plan(plan)
+            # 2. 交互确认 (支持多轮调整)
+            max_adjustments = 3
+            adjustment_count = 0
             
-            while not confirmed:
-                if not feedback:
+            while True:
+                print(json.dumps(plan, indent=2, ensure_ascii=False))
+                
+                print("\n请确认以上仿真参数是否正确?")
+                print("  输入 'y' 或 'yes' 确认并继续")
+                print("  输入修改意见来调整参数")
+                print("  输入 'q' 或 'quit' 取消本次操作")
+                print("  您也可以直接修改 demand.json 文件后按 y 确认")
+                
+                user_response = input("\n> ").strip()
+                
+                if user_response.lower() in ['y', 'yes', '是']:
+                    demand_path = self.workspace / "demand.json"
+                    with open(demand_path, 'r', encoding='utf-8') as f:
+                        plan = json.load(f)
+                    break
+                
+                elif user_response.lower() in ['q', 'quit', '取消', '退出']:
                     print("\n操作已取消")
                     results["overall_success"] = False
                     results["error"] = "用户取消操作"
                     return results
                 
-                # 根据反馈优化规划
-                print("\n正在根据您的反馈调整参数...")
-                plan = self.planner.refine_plan(plan, feedback)
-                results["steps"]["plan"] = {"success": True, "data": plan}
-                model_name = plan.get("model_name", case_name)
+                elif adjustment_count >= max_adjustments:
+                    print("\n已达到最大调整次数(" + str(max_adjustments) + "次)，请确认是否继续?")
+                    print("  输入 'y' 确认当前参数")
+                    print("  输入其他内容取消")
+                    final_response = input("> ").strip()
+                    if final_response.lower() in ['y', 'yes', '是']:
+                        demand_path = self.workspace / "demand.json"
+                        with open(demand_path, 'r', encoding='utf-8') as f:
+                            plan = json.load(f)
+                        break
+                    else:
+                        print("\n操作已取消")
+                        results["overall_success"] = False
+                        results["error"] = "用户取消操作"
+                        return results
                 
-                demand_path = self.workspace / "demand.json"
-                with open(demand_path, 'w', encoding='utf-8') as f:
-                    json.dump(plan, f, ensure_ascii=False, indent=2)
-                print("需求文件已更新: " + str(demand_path))
-                
-                # 再次确认
-                confirmed, feedback = self.confirm_plan(plan)
-            
-            # 用户确认后，使用更新后的plan（可能是从demand.json读取的）
-            if feedback:
-                plan = feedback
+                else:
+                    print("\n正在根据您的反馈调整参数...")
+                    plan = self.planner.refine_plan(plan, user_response)
+                    results["steps"]["plan"] = {"success": True, "data": plan}
+                    model_name = plan.get("model_name", case_name)
+                    
+                    demand_path = self.workspace / "demand.json"
+                    with open(demand_path, 'w', encoding='utf-8') as f:
+                        json.dump(plan, f, ensure_ascii=False, indent=2)
+                    print("需求文件已更新: " + str(demand_path))
+                    
+                    adjustment_count += 1
+                    print("\n已进行 " + str(adjustment_count) + " 轮参数调整")
 
             # 3. 生成代码
             code = self.generate_code(plan)
@@ -592,7 +848,7 @@ class AbaqusAgent:
                     return results
 
                 # 5. 运行分析（可选）
-                analysis_result = self.run_analysis()
+                analysis_result = self.run_analysis(task_plan=plan)
                 results["steps"]["analysis"] = analysis_result
 
                 if not analysis_result.get('success'):
@@ -677,38 +933,60 @@ def interactive_mode(agent: AbaqusAgent, execute_abaqus: bool = False, use_stage
                     json.dump(task_plan, f, ensure_ascii=False, indent=2)
                 print("需求文件已保存: " + str(demand_path))
                 
-                summary = planner.format_plan_summary(task_plan)
-                print(summary)
+                print(json.dumps(task_plan, indent=2, ensure_ascii=False))
                 
                 print("\n请确认以上仿真参数是否正确?")
                 print("  输入 'y' 或 'yes' 确认并继续")
                 print("  输入修改意见来调整参数")
                 print("  输入 'q' 或 'quit' 取消本次操作")
+                print("  您也可以直接修改 demand.json 文件后按 y 确认")
                 
-                confirm = input("\n> ").strip()
+                max_adjustments = 3
+                adjustment_count = 0
+                
+                while True:
+                    confirm = input("\n> ").strip()
+                    
+                    if confirm.lower() in ['y', 'yes', '是']:
+                        with open(demand_path, 'r', encoding='utf-8') as f:
+                            task_plan = json.load(f)
+                        break
+                    
+                    elif confirm.lower() in ['q', 'quit', '取消', '退出']:
+                        print("操作已取消")
+                        break
+                    
+                    elif adjustment_count >= max_adjustments:
+                        print("\n已达到最大调整次数(" + str(max_adjustments) + "次)，请确认是否继续?")
+                        print("  输入 'y' 确认当前参数")
+                        print("  输入其他内容取消")
+                        final_confirm = input("> ").strip()
+                        if final_confirm.lower() in ['y', 'yes', '是']:
+                            with open(demand_path, 'r', encoding='utf-8') as f:
+                                task_plan = json.load(f)
+                            break
+                        else:
+                            print("操作已取消")
+                            break
+                    
+                    else:
+                        print("\n正在根据您的反馈调整参数...")
+                        task_plan = planner.refine_plan(task_plan, confirm)
+                        
+                        with open(demand_path, 'w', encoding='utf-8') as f:
+                            json.dump(task_plan, f, ensure_ascii=False, indent=2)
+                        print("需求文件已更新: " + str(demand_path))
+                        
+                        adjustment_count += 1
+                        print("\n已进行 " + str(adjustment_count) + " 轮参数调整")
+                        print("\n请确认以上仿真参数是否正确?")
+                        print("  输入 'y' 或 'yes' 确认并继续")
+                        print("  输入修改意见来调整参数")
+                        print("  输入 'q' 或 'quit' 取消本次操作")
+                        print("  您也可以直接修改 demand.json 文件后按 y 确认")
                 
                 if confirm.lower() in ['q', 'quit', '取消', '退出']:
-                    print("操作已取消")
                     continue
-                elif confirm.lower() not in ['y', 'yes', '是']:
-                    print("\n正在根据您的反馈调整参数...")
-                    task_plan = planner.refine_plan(task_plan, confirm)
-                    
-                    with open(demand_path, 'w', encoding='utf-8') as f:
-                        json.dump(task_plan, f, ensure_ascii=False, indent=2)
-                    print("需求文件已更新: " + str(demand_path))
-                    
-                    # 重新从文件读取
-                    with open(demand_path, 'r', encoding='utf-8') as f:
-                        task_plan = json.load(f)
-                    
-                    summary = planner.format_plan_summary(task_plan)
-                    print(summary)
-                    print("\n请确认调整后的参数 (y/n):")
-                    confirm2 = input("> ").strip()
-                    if confirm2.lower() not in ['y', 'yes', '是']:
-                        print("操作已取消")
-                        continue
                 
                 # 4. 从文件读取task_plan（确保使用最终确认的数据）
                 demand_path = agent.workspace / "demand.json"

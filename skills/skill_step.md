@@ -74,6 +74,45 @@ model.HeatTransferStep(name='Step-1',
                       description='Heat transfer')
 ```
 
+### 5. Create Modal Analysis Step (Frequency)
+```python
+# Modal analysis - DO NOT set historyOutputRequests!
+# Modal analysis typically doesn't need history output
+model.FrequencyStep(name='Step-1',
+                   previous='Initial',
+                   description='Modal analysis',
+                   numEigen=10,  # Number of eigenvalues to extract
+                   maxIterations=100,
+                   normalization=MASS)
+```
+
+#### IMPORTANT: Modal Analysis Restrictions
+```python
+# WRONG - DO NOT add historyOutputRequests for modal analysis!
+# Modal analysis results include:
+#   - Eigenvalues (frequencies)
+#   - Mode shapes
+#   - Participation factors
+# DO NOT add historyOutputRequests - it may cause errors!
+
+# DO NOT do this:
+# model.HistoryOutputRequest(name='H-Output-1', ...)  # ❌ WRONG!
+
+# Correct - just create the step, ABAQUS handles outputs automatically
+model.FrequencyStep(name='Step-1',
+                   previous='Initial',
+                   numEigen=10)
+```
+
+### 6. Create Buckling Step
+```python
+model.BuckleStep(name='Step-1',
+                previous='Step-1',
+                numEigen=5,
+                maxIterations=100,
+                description='Linear buckling analysis')
+```
+
 ## Common Errors & Solutions
 
 ### Error: `TypeError: keyword error on previousStepName`
@@ -142,6 +181,7 @@ import step
 - [ ] Use 'Initial' as the first previous step
 - [ ] DON'T delete default fieldOutputRequests - use default or modify existing
 - [ ] DON'T delete default historyOutputRequests - use default or modify existing
+- [ ] Modal Analysis: DO NOT add historyOutputRequests - it may cause errors!
 - [ ] Save CAE file
 
 ## Output

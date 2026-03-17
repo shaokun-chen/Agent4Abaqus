@@ -17,7 +17,7 @@ import sys
 import json
 from pathlib import Path
 
-# 添加项目路径
+# 添加项目路径6
 project_root = Path(__file__).parent
 sys.path.insert(0, str(project_root))
 

@@ -140,56 +140,6 @@ class TestPlannerAnalyzeRequirement:
         assert result["part"][0]["name"] == "PlatePart"
 
 
-class TestPlannerFormatPlanSummary:
-    """计划摘要格式化测试"""
-
-    @pytest.fixture
-    def planner(self):
-        """创建 Planner 实例"""
-        with patch('agent.planner.OpenAI'):
-            with patch('agent.planner.config'):
-                from agent.planner import Planner
-                return Planner(api_key="test-key")
-
-    def test_format_complete_plan(self, planner):
-        """测试格式化完整计划"""
-        plan = {
-            "description": "简支梁分析",
-            "model_name": "BeamModel",
-            "part": [
-                {"type": "beam", "name": "BeamPart", "geometry": {"shape": "rectangular", "dimensions": {"length": 10, "width": 0.2, "height": 0.4}}}
-            ],
-            "property": {
-                "material": [
-                    {"name": "Steel", "elastic_modulus": 2.1e11, "poisson_ratio": 0.3}
-                ],
-                "section": [
-                    {"type": "beam", "name": "BeamSection"}
-                ],
-                "assign": [
-                    {"part": "BeamPart", "section": "BeamSection"}
-                ]
-            },
-            "assembly": {"instances": [{"name": "Beam-1"}]},
-            "step": {"name": "Step-1", "type": "static"},
-            "load": {"boundary_conditions": [], "loads": []},
-            "mesh": {"size": 0.1}
-        }
-        
-        summary = planner.format_plan_summary(plan)
-        
-        assert "简支梁分析" in summary
-        assert "BeamModel" in summary
-        assert "BeamPart" in summary
-        assert "Steel" in summary
-
-    def test_format_minimal_plan(self, planner):
-        """测试格式化最小计划"""
-        plan = {"description": "Test"}
-        
-        summary = planner.format_plan_summary(plan)
-        
-        assert "Test" in summary
 
 
 class TestPlannerRefinePlan:

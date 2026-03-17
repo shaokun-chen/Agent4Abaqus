@@ -143,8 +143,8 @@ python main.py --input "创建板壳模型进行模态分析" --case plate_modal
 ## 环境要求
 
 - Python 3.7+
-- ABAQUS 2020 或更高版本
-- DeepSeek API 密钥（或兼容的 OpenAI API）
+- ABAQUS 6.14 或更高版本
+- LLM API 密钥
 
 ## 许可证
 

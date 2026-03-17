@@ -143,8 +143,8 @@ The `skills/` directory contains best practices for ABAQUS Python scripting:
 ## Requirements
 
 - Python 3.7+
-- ABAQUS 2020 or later
-- DeepSeek API key (or compatible OpenAI-compatible API)
+- ABAQUS 6.14 or later
+- LLM API key
 
 ## License
 

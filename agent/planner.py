@@ -125,7 +125,7 @@ Output JSON format with the following structure:
   "job": {
     "name": "Job-1",
     "description": "Analysis job",
-    "cpus": 4
+    "cpus": 1
   }
 }
 
@@ -151,132 +151,6 @@ IMPORTANT:
 
         result = json.loads(response.choices[0].message.content)
         return result
-
-    def format_plan_summary(self, plan: Dict[str, Any]) -> str:
-        """格式化任务规划为可读的JSON摘要"""
-        lines = []
-        lines.append("=" * 60)
-        lines.append("Simulation Parameters Confirmation (JSON Format)")
-        lines.append("=" * 60)
-        
-        lines.append("\n" + json.dumps(plan, indent=2, ensure_ascii=False))
-        
-        lines.append("\n" + "=" * 60)
-        lines.append("Summary:")
-        lines.append("=" * 60)
-        
-        parts = plan.get('part', [])
-        if not isinstance(parts, list):
-            parts = [parts] if parts else []
-        
-        lines.append("\n[Parts] (" + str(len(parts)) + ")")
-        for i, part in enumerate(parts):
-            lines.append(f"  Part {i+1}: {part.get('name', 'N/A')}")
-            lines.append(f"    Type: {part.get('type', 'N/A')}")
-            geom = part.get('geometry', {})
-            if geom:
-                lines.append(f"    Shape: {geom.get('shape', 'N/A')}")
-                dims = geom.get('dimensions', {})
-                for k, v in dims.items():
-                    lines.append(f"      {k}: {str(v)} m")
-        
-        prop = plan.get('property', {})
-        materials = prop.get('material', [])
-        if not isinstance(materials, list):
-            materials = [materials] if materials else []
-        
-        lines.append("\n[Materials] (" + str(len(materials)) + ")")
-        for i, mat in enumerate(materials):
-            lines.append(f"  Material {i+1}: {mat.get('name', 'N/A')}")
-            lines.append(f"    E: {mat.get('elastic_modulus', 0)} Pa")
-            lines.append(f"    nu: {mat.get('poisson_ratio', 0)}")
-            if 'density' in mat:
-                lines.append(f"    rho: {mat.get('density', 0)} kg/m³")
-        
-        sections = prop.get('section', [])
-        if not isinstance(sections, list):
-            sections = [sections] if sections else []
-        
-        lines.append("\n[Sections] (" + str(len(sections)) + ")")
-        for i, sec in enumerate(sections):
-            lines.append(f"  Section {i+1}: {sec.get('name', 'N/A')} ({sec.get('type', 'N/A')})")
-        
-        assigns = prop.get('assign', [])
-        if not isinstance(assigns, list):
-            assigns = [assigns] if assigns else []
-        
-        lines.append("\n[Section Assignments] (" + str(len(assigns)) + ")")
-        for i, assign in enumerate(assigns):
-            lines.append(f"  {assign.get('part', 'N/A')} -> {assign.get('section', 'N/A')}")
-        
-        steps = plan.get('step', [])
-        if not isinstance(steps, list):
-            steps = [steps] if steps else []
-        
-        lines.append("\n[Steps] (" + str(len(steps)) + ")")
-        for i, step in enumerate(steps):
-            lines.append(f"  Step {i+1}: {step.get('name', 'N/A')}")
-            lines.append(f"    Type: {step.get('type', 'N/A')}")
-            lines.append(f"    Time Period: {step.get('time_period', 'N/A')}")
-        
-        interaction = plan.get('interaction', {})
-        lines.append("\n[Interaction]")
-        lines.append("  Needed: " + str(interaction.get('needed', False)))
-        
-        contacts = interaction.get('contacts', [])
-        if not isinstance(contacts, list):
-            contacts = [contacts] if contacts else []
-        
-        if contacts:
-            lines.append("  Contacts (" + str(len(contacts)) + ")")
-            for i, contact in enumerate(contacts):
-                lines.append(f"    {i+1}. {contact.get('name', 'N/A')}")
-                lines.append(f"       Type: {contact.get('type', 'N/A')}")
-                lines.append(f"       Master: {contact.get('master', 'N/A')}")
-                lines.append(f"       Slave: {contact.get('slave', 'N/A')}")
-                if 'friction' in contact:
-                    lines.append(f"       Friction: {contact.get('friction', 0)}")
-        
-        constraints = interaction.get('constraints', [])
-        if not isinstance(constraints, list):
-            constraints = [constraints] if constraints else []
-        
-        if constraints:
-            lines.append("  Constraints (" + str(len(constraints)) + ")")
-            for i, constraint in enumerate(constraints):
-                lines.append(f"    {i+1}. {constraint.get('name', 'N/A')}")
-                lines.append(f"       Type: {constraint.get('type', 'N/A')}")
-                lines.append(f"       Master: {constraint.get('master', 'N/A')}")
-                lines.append(f"       Slave: {constraint.get('slave', 'N/A')}")
-                if 'position_tolerance' in constraint:
-                    lines.append(f"       Tolerance: {constraint.get('position_tolerance', 0)}")
-        
-        load = plan.get('load', {})
-        bcs = load.get('boundary_conditions', [])
-        loads = load.get('loads', [])
-        lines.append("\n[Load]")
-        lines.append("  Boundary Conditions: " + str(len(bcs)))
-        for bc in bcs:
-            lines.append("    - " + bc.get('name', '') + ": " + bc.get('type', '') + " @ " + bc.get('location', ''))
-        lines.append("  Loads: " + str(len(loads)))
-        for ld in loads:
-            lines.append("    - " + ld.get('name', '') + ": " + ld.get('type', '') + " = " + str(ld.get('magnitude', 0)))
-        
-        mesh = plan.get('mesh', {})
-        lines.append("\n[Mesh]")
-        lines.append("  Element Type: " + mesh.get('element_type', 'N/A'))
-        lines.append("  Size: " + str(mesh.get('size', 0)) + " m")
-        
-        optimization = plan.get('optimization', {})
-        lines.append("\n[Optimization]")
-        lines.append("  Needed: " + str(optimization.get('needed', False)))
-        
-        job = plan.get('job', {})
-        lines.append("\n[Job]")
-        lines.append("  Name: " + job.get('name', 'N/A'))
-        
-        lines.append("\n" + "=" * 60)
-        return "\n".join(lines)
 
     def refine_plan(self, original_plan: Dict[str, Any], feedback: str) -> Dict[str, Any]:
         """根据反馈优化任务规划"""
