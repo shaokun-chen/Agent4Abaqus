@@ -1,0 +1,1 @@
+"""Part module templates"""

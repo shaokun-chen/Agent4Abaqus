@@ -1,0 +1,1 @@
+"""Property module templates"""

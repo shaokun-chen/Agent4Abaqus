@@ -1,0 +1,34 @@
+{
+  "abaqus": {
+    "command": "D:\\Software\\ABAQUS2024\\Commands\\abq2024.bat",
+    "version": "2024",
+    "working_dir": "workspace\\case1"
+  },
+  "llm": {
+    "provider": "deepseek",
+    "api_key": "your_api_key",
+    "base_url": "https://api.deepseek.com",
+    "model": "deepseek-chat",
+    "temperature": 0.7,
+    "max_tokens": 8000,
+    "deep_think": {
+      "enabled": false,
+      "budget_tokens": 10000
+    }
+  },
+  "script": {
+    "mode": "stages",
+    "stages": ["part", "property", "assembly", "step", "interaction", "load", "mesh", "optimization", "job"],
+    "max_retries": 5
+  },
+  "project": {
+    "name": "ABAQUS Agent",
+    "version": "1.0.0",
+    "description": "Based on LLM ABAQUS simulation assistant"
+  },
+  "prompts": {
+    "planner_system": "You are a professional ABAQUS finite element analysis expert. Analyze user requirements and extract: 1) geometry type and dimensions 2) material properties 3) boundary conditions 4) load conditions 5) analysis type 6) mesh parameters. Return JSON format task plan.",
+    "code_generator_system": "You are an ABAQUS Python scripting expert. Generate complete, executable ABAQUS Python scripts compatible with ABAQUS 2020 Python (version 2.7). The script must include: 1) create geometry 2) define material 3) create section 4) assembly 5) set boundary conditions 6) apply loads 7) mesh 8) create step 9) create and submit job 10) save CAE file. Use standard ABAQUS Python API.",
+    "code_requirements": "Code requirements: 1) Use standard imports like 'from abaqus import *' 2) NO Chinese comments 3) All object names must be clear and meaningful 4) Save CAE file, write INP file, submit job at the end 5) NO function definitions in output script - use only sequential statements 6) NO f-strings - use string concatenation with + operator instead (e.g., 'text ' + str(variable) instead of f'text {variable}') 7) CRITICAL - NEVER use hardcoded indices like edges[0], edges[1], faces[0], faces[1], vertices[0], etc. This will cause 'Feature creation failed' errors. Instead: a) For boundary conditions on edges: use getByBoundingBox() or getByAngle() method, e.g., rootAssembly Set edges=mdb.models[...].rootAssembly.instances['Part-1'].edges.getByBoundingBox(xMin=0,xMax=0.01,yMin=0,yMax=0.01,zMin=0,zMax=0.01) b) For selecting all edges of a face: use edges=instance.edges.getByBoundingBox(...) to filter by position c) For boundary conditions on vertices: use getByBoundingBox() d) For loads on faces: use getByBoundingBox() to select by position e) Example: to select edge at x=0, use: edges=mdb.models['Model'].rootAssembly.instances['Part-1'].edges.getByBoundingBox(xMin=-0.001,xMax=0.001,yMin=0,yMax=0.001,zMin=0,zMax=10) 8) When setting boundary conditions, use getByBoundingBox() to select edges/faces/vertices by their coordinates 9) If any operation fails, print error message and continue"
+  }
+}
