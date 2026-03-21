@@ -1,5 +1,9 @@
 # Agent4Abaqus
 
+## Language
+
+English | [中文](README-ZH.md)
+
 An intelligent ABAQUS simulation assistant powered by Large Language Models (LLM), featuring modular design and flexible configuration.
 
 ## Features
@@ -55,6 +59,8 @@ Then enter your simulation requirements in natural language, e.g.:
 ```
 Create a simply supported beam with length 10m, cross-section 0.2x0.4m, subjected to a concentrated load of 100kN
 ```
+
+Type `stages` or `unified` in interactive mode to switch between modes.
 
 ### Command Line Mode
 
@@ -119,6 +125,7 @@ All settings are in `config.json`:
 | `--api-key` | LLM API key |
 | `--no-execute` | Only generate scripts, don't execute ABAQUS |
 | `--stages` | Use stages mode (separate scripts per module) |
+| `--unified` | Use unified mode (single complete script) |
 
 ## ABAQUS Skills
 
@@ -149,3 +156,4 @@ The `skills/` directory contains best practices for ABAQUS Python scripting:
 ## License
 
 MIT License
+

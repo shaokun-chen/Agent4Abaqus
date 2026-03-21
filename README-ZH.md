@@ -1,5 +1,9 @@
 # Agent4Abaqus
 
+## 语言
+
+[English](README.md) | [中文](README-ZH.md)
+
 基于大语言模型（LLM）的智能 ABAQUS 仿真助手，采用模块化设计，支持灵活配置。
 
 ## 功能特点
@@ -55,6 +59,8 @@ python main.py
 ```
 创建一个10米长的简支梁，截面0.2x0.4m，承受100kN集中荷载
 ```
+
+在交互模式下输入 `stages` 或 `unified` 可切换脚本模式。
 
 ### 命令行模式
 
@@ -119,6 +125,7 @@ python main.py --input "创建板壳模型进行模态分析" --case plate_modal
 | `--api-key` | LLM API 密钥 |
 | `--no-execute` | 仅生成脚本，不执行 ABAQUS |
 | `--stages` | 使用分阶段模式（每个模块独立脚本） |
+| `--unified` | 使用统一模式（单个完整脚本） |
 
 ## ABAQUS 技能库
 
@@ -149,3 +156,5 @@ python main.py --input "创建板壳模型进行模态分析" --case plate_modal
 ## 许可证
 
 MIT License
+
+

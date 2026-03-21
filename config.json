@@ -6,7 +6,7 @@
   },
   "llm": {
     "provider": "aliyun",
-    "api_key": "sk-2f559427314747c38c0eaf0443530770",
+    "api_key": "your_api_key",
     "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
     "model": "deepseek-v3.2",
     "temperature": 0.7,
