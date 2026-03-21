@@ -2,15 +2,15 @@
   "abaqus": {
     "command": "D:\\Software\\ABAQUS2024\\Commands\\abq2024.bat",
     "version": "2024",
-    "working_dir": "workspace\\case1"
+    "working_dir": "workspace\\case5"
   },
   "llm": {
-    "provider": "deepseek",
-    "api_key": "your_api_key",
-    "base_url": "https://api.deepseek.com",
-    "model": "deepseek-chat",
+    "provider": "aliyun",
+    "api_key": "sk-2f559427314747c38c0eaf0443530770",
+    "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+    "model": "deepseek-v3.2",
     "temperature": 0.7,
-    "max_tokens": 8000,
+    "max_tokens": 10000,
     "deep_think": {
       "enabled": false,
       "budget_tokens": 10000
@@ -23,7 +23,7 @@
   },
   "project": {
     "name": "ABAQUS Agent",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "description": "Based on LLM ABAQUS simulation assistant"
   },
   "prompts": {

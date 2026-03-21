@@ -292,15 +292,32 @@ class Executor:
             for i, line in enumerate(lines):
                 line_lower = line.lower()
                 if line.startswith("#*"):
-                    for pattern in error_patterns:
-                        if pattern.lower() in line_lower:
-                            prev_line = lines[i-1].strip() if i > 0 else ""
-                            errors_found.append({
-                                "line_number": i + 1,
-                                "error_line": line.strip(),
-                                "previous_line": prev_line,
-                            })
-                            break
+                    if "#* File" in line:
+                        prev_line = lines[i-1].strip() if i > 0 else ""
+                        next_lines = []
+                        for j in range(i+1, min(i+5, len(lines))):
+                            if lines[j].startswith("#*"):
+                                next_lines.append(lines[j].strip())
+                            else:
+                                break
+                        error_content = line.strip()
+                        if next_lines:
+                            error_content += "\n" + "\n".join(next_lines)
+                        errors_found.append({
+                            "line_number": i + 1,
+                            "error_line": error_content,
+                            "previous_line": prev_line,
+                        })
+                    else:
+                        for pattern in error_patterns:
+                            if pattern.lower() in line_lower:
+                                prev_line = lines[i-1].strip() if i > 0 else ""
+                                errors_found.append({
+                                    "line_number": i + 1,
+                                    "error_line": line.strip(),
+                                    "previous_line": prev_line,
+                                })
+                                break
             
             if errors_found:
                 detailed_errors = []
@@ -318,6 +335,70 @@ class Executor:
                 }
             
             return {"success": True, "error": None, "rpy_file": str(latest_rpy)}
+            
+        except Exception as e:
+            return {"success": True, "error": None, "read_error": str(e)}
+    
+    def check_dat_file_error(self, working_dir: str, job_name: str = None) -> Dict[str, Any]:
+        """检查 .dat 文件中是否有错误
+        
+        Args:
+            working_dir: 工作目录
+            job_name: 作业名称（可选，默认查找最新的dat文件）
+            
+        Returns:
+            包含错误信息的字典，如果没有错误则 success 为 True
+            如果有错误，返回61行之后的内容用于修复
+        """
+        working_path = Path(working_dir)
+        
+        if job_name:
+            dat_file = working_path / f"{job_name}.dat"
+            if not dat_file.exists():
+                return {"success": True, "error": None, "note": f"No .dat file found for job: {job_name}"}
+            dat_files = [dat_file]
+        else:
+            dat_files = list(working_path.glob("*.dat"))
+            if not dat_files:
+                return {"success": True, "error": None, "note": "No .dat file found"}
+        
+        try:
+            latest_dat = max(dat_files, key=lambda f: f.stat().st_mtime)
+            
+            with open(latest_dat, 'r', encoding='utf-8', errors='ignore') as f:
+                lines = f.readlines()
+            
+            content = ''.join(lines)
+            
+            error_patterns = [
+                "***ERROR:",
+                "***WARNING:",
+                "FAILURE",
+                "SEVERE ERROR",
+            ]
+            
+            has_error = False
+            for pattern in error_patterns:
+                if pattern in content:
+                    has_error = True
+                    break
+            
+            if has_error:
+                error_lines = lines[60:] if len(lines) > 60 else []
+                error_content = ''.join(error_lines)
+                
+                return {
+                    "success": False,
+                    "dat_file": str(latest_dat),
+                    "error_content": error_content,
+                    "full_content": content,
+                    "error_summary": f"Found errors in {latest_dat.name}. See error_content for details."
+                }
+            
+            return {"success": True, "error": None, "dat_file": str(latest_dat)}
+            
+        except Exception as e:
+            return {"success": True, "error": None, "read_error": str(e)}
             
         except Exception as e:
             return {"success": True, "error": None, "read_error": str(e)}

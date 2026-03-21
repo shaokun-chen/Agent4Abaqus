@@ -3,7 +3,7 @@
 """
 ABAQUS Agent 主程序
 
-基于DeepSeek大模型的ABAQUS仿真智能助手
+基于大模型的ABAQUS仿真智能助手
 33
 使用方法:
     python main.py                    # 交互模式（默认执行ABAQUS）
@@ -17,7 +17,7 @@ import sys
 import json
 from pathlib import Path
 
-# 添加项目路径6
+# 添加项目路径
 project_root = Path(__file__).parent
 sys.path.insert(0, str(project_root))
 

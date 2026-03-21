@@ -40,13 +40,14 @@ class AbaqusAgent:
         """
         self.api_key = api_key or config.get_api_key()
 
-        # 初始化各模块
-        self.planner = Planner(api_key=self.api_key)
-        self.code_generator = CodeGenerator(api_key=self.api_key)
-        self.executor = Executor()
-
         # 工作目录
         self.workspace = project_root / config.get_working_dir()
+        
+        # 初始化各模块
+        self.planner = Planner(api_key=self.api_key)
+        self.code_generator = CodeGenerator(api_key=self.api_key, workspace=str(self.workspace))
+        self.executor = Executor()
+
         self.current_case: Optional[str] = None
         self.case_counter: int = 1
 
@@ -90,6 +91,18 @@ class AbaqusAgent:
         with open(demand_path, 'w', encoding='utf-8') as f:
             json.dump(plan, f, ensure_ascii=False, indent=2)
         print("需求文件已保存: " + str(demand_path))
+        
+        with open(demand_path, 'r', encoding='utf-8') as f:
+            saved_plan = json.load(f)
+        print("\n=== Saved Demand.json ===")
+        print(json.dumps(saved_plan, indent=2, ensure_ascii=False))
+        print("==========================\n")
+        
+        use_skill = self.planner.generate_use_skill(plan)
+        use_skill_path = self.workspace / "use_skill.json"
+        with open(use_skill_path, 'w', encoding='utf-8') as f:
+            json.dump(use_skill, f, ensure_ascii=False, indent=2)
+        print("Skill文件索引已保存: " + str(use_skill_path))
         
         return plan
 
@@ -177,6 +190,12 @@ class AbaqusAgent:
                 with open(demand_path, 'w', encoding='utf-8') as f:
                     json.dump(task_plan, f, ensure_ascii=False, indent=2)
                 print("需求文件已更新: " + str(demand_path))
+                
+                with open(demand_path, 'r', encoding='utf-8') as f:
+                    updated_demand = json.load(f)
+                print("\n=== Updated Demand.json ===")
+                print(json.dumps(updated_demand, indent=2, ensure_ascii=False))
+                print("===========================\n")
                 
                 adjustment_count += 1
                 print("\n已进行 " + str(adjustment_count) + " 轮参数调整")
@@ -277,8 +296,11 @@ class AbaqusAgent:
             
             rec_check = self.executor.check_rec_file_error(str(case_dir))
             rpy_check = self.executor.check_rpy_file_error(str(case_dir))
+            dat_check = self.executor.check_dat_file_error(str(case_dir))
             
-            if result.get('success') and rec_check.get('success') and rpy_check.get('success'):
+            all_success = result.get('success') and rec_check.get('success') and rpy_check.get('success') and dat_check.get('success')
+            
+            if all_success:
                 model_name = self.current_case
                 if task_plan:
                     model_name = task_plan.get("model_name", self.current_case)
@@ -317,6 +339,8 @@ class AbaqusAgent:
                     error_parts.append("REC file error: " + rec_check.get("error_summary", "Unknown REC error"))
                 if not rpy_check.get('success'):
                     error_parts.append("RPY file error: " + rpy_check.get("error_summary", "Unknown RPY error"))
+                if not dat_check.get('success'):
+                    error_parts.append("DAT file error: " + dat_check.get("error_summary", "Unknown DAT error"))
                 
                 last_error = "\n".join(error_parts)
                 print("Model building failed: " + last_error[:200])
@@ -390,7 +414,9 @@ class AbaqusAgent:
             sta_file = case_dir / (job_name + ".sta")
             
             job_success = result.get('success', False)
-            solver_errors = self._check_solver_errors(dat_file, msg_file)
+            solver_errors = self._check_solver_errors(dat_file, msg_file, str(case_dir))
+            
+            print(f"[run_analysis] job_success={job_success}, solver_errors_count={len(solver_errors) if solver_errors else 0}")
             
             if job_success and not solver_errors:
                 print("Job " + job_name + " completed successfully!")
@@ -411,6 +437,7 @@ class AbaqusAgent:
                 error_parts.extend(solver_errors[:10])
             
             last_error = "\n".join(error_parts)
+            print(f"[run_analysis] last_error: {last_error[:300]}")
             print("Analysis failed: " + last_error[:500])
             
             if retry_count >= max_retries:
@@ -422,9 +449,11 @@ class AbaqusAgent:
                 }
             
             retry_count += 1
+            print(f"[run_analysis] retry_count={retry_count}, max_retries={max_retries}")
             
             if task_plan:
                 print("Generating fix script...")
+                print(f"[run_analysis] task_plan exists: {task_plan is not None}")
                 fix_script = self._generate_fix_script(
                     task_plan, 
                     last_error, 
@@ -437,6 +466,14 @@ class AbaqusAgent:
                     f.write(fix_script)
                 print("Fix script saved: " + str(fix_script_path))
                 
+                demand_path = case_dir / "demand.json"
+                if demand_path.exists():
+                    with open(demand_path, 'r', encoding='utf-8') as f:
+                        updated_demand = json.load(f)
+                    print("\n=== Updated Demand.json ===")
+                    print(json.dumps(updated_demand, indent=2, ensure_ascii=False))
+                    print("===========================\n")
+                
                 print("Running fix script...")
                 fix_result = self.executor.run_cae_script(
                     str(fix_script_path), 
@@ -446,21 +483,45 @@ class AbaqusAgent:
                 if not fix_result.get('success'):
                     print("Fix script execution failed: " + str(fix_result.get('error', ''))[:200])
                     continue
+                
+                print("Fix script executed, re-running job...")
+                result = self.executor.run_job(job_name, str(case_dir))
+                
+                dat_file = case_dir / (job_name + ".dat")
+                msg_file = case_dir / (job_name + ".msg")
+                sta_file = case_dir / (job_name + ".sta")
+                
+                job_success = result.get('success', False)
+                solver_errors = self._check_solver_errors(dat_file, msg_file, str(case_dir))
+                
+                if job_success and not solver_errors:
+                    print("Job " + job_name + " completed successfully after fix!")
+                    result["job_name"] = job_name
+                    result["retries"] = retry_count
+                    return result
         
         return {"success": False, "error": last_error, "retries": retry_count}
 
-    def _check_solver_errors(self, dat_file: Path, msg_file: Path) -> List[str]:
+    def _check_solver_errors(self, dat_file: Path, msg_file: Path, working_dir: str = None) -> List[str]:
         """检查求解器错误
         
         Args:
             dat_file: .dat 文件路径
             msg_file: .msg 文件路径
+            working_dir: 工作目录（可选，用于调用executor的check_dat_file_error）
             
         Returns:
             错误列表
         """
         errors = []
         error_keywords = ["ERROR", "FATAL", "INVALID", "WARNING"]
+        
+        dat_check = None
+        if working_dir:
+            dat_check = self.executor.check_dat_file_error(str(working_dir))
+            if not dat_check.get('success'):
+                error_content = dat_check.get('error_content', '')
+                errors.append(f"DAT FILE ERROR (line 61+):\n{error_content}")
         
         for file_path in [dat_file, msg_file]:
             if not file_path.exists():
@@ -504,6 +565,8 @@ class AbaqusAgent:
         if not skills_content:
             skills_content = self.code_generator._load_skills()
         
+        common_errors = self.code_generator.search_common_errors(error)
+        
         cae_file = Path(working_dir) / (model_name + ".cae")
         
         prompt = f"""
@@ -532,6 +595,9 @@ The analysis failed with the above error. You need to:
 
 ## Skills Reference
 {skills_content}
+
+## Common Error Solutions (Reference)
+{common_errors}
 
 ## Important
 - This is a MODIFY script, NOT a new model creation
@@ -687,8 +753,9 @@ The analysis failed with the above error. You need to:
                     
                     rec_check = self.executor.check_rec_file_error(str(self.workspace))
                     rpy_check = self.executor.check_rpy_file_error(str(self.workspace))
+                    dat_check = self.executor.check_dat_file_error(str(self.workspace))
                     
-                    if result.get("success") and rec_check.get("success") and rpy_check.get("success"):
+                    if result.get("success") and rec_check.get("success") and rpy_check.get("success") and dat_check.get("success"):
                         print("Stage " + module + " completed successfully")
                         results["stages"][module] = result
                         stage_success = True
@@ -706,6 +773,8 @@ The analysis failed with the above error. You need to:
                             error_parts.append("REC file error: " + rec_check.get("error_summary", "Unknown REC error"))
                         if not rpy_check.get("success"):
                             error_parts.append("RPY file error: " + rpy_check.get("error_summary", "Unknown RPY error"))
+                        if not dat_check.get("success"):
+                            error_parts.append("DAT file error: " + dat_check.get("error_summary", "Unknown DAT error"))
                         
                         last_error = "\n".join(error_parts)
                         print("Stage " + module + " failed: " + last_error[:200])
@@ -718,9 +787,18 @@ The analysis failed with the above error. You need to:
                                 "error": last_error,
                                 "retries": retry_count
                             }
-                        
+                            break
+
                         retry_count += 1
-            
+
+            if not stage_success:
+                print("\n" + "!" * 50)
+                print("Stage " + module + " failed after " + str(max_retries + 1) + " attempts")
+                print("Stopping workflow - remaining stages will not be executed")
+                print("!" * 50)
+                results["failed_stage"] = module
+                return results
+
             current_cae = cae_file
         
         if results["success"] and execute_scripts:
@@ -831,6 +909,12 @@ The analysis failed with the above error. You need to:
                         json.dump(plan, f, ensure_ascii=False, indent=2)
                     print("需求文件已更新: " + str(demand_path))
                     
+                    with open(demand_path, 'r', encoding='utf-8') as f:
+                        updated_demand = json.load(f)
+                    print("\n=== Updated Demand.json ===")
+                    print(json.dumps(updated_demand, indent=2, ensure_ascii=False))
+                    print("===========================\n")
+                    
                     adjustment_count += 1
                     print("\n已进行 " + str(adjustment_count) + " 轮参数调整")
 
@@ -883,7 +967,7 @@ def interactive_mode(agent: AbaqusAgent, execute_abaqus: bool = False, use_stage
     print("=" * 60)
     print("输入 'quit' 或 'exit' 退出")
     print("输入 'help' 查看帮助")
-    print("输入 'stages' 切换分阶段/统一脚本模式")
+    print("输入 'stages' 或 'unified' 切换脚本模式")
     if execute_abaqus:
         print("\n当前模式: 生成脚本并执行ABAQUS")
     else:
@@ -907,7 +991,7 @@ def interactive_mode(agent: AbaqusAgent, execute_abaqus: bool = False, use_stage
             print_help()
             continue
 
-        if user_input.lower() == 'stages':
+        if user_input.lower() in ('stages', 'unified'):
             use_stages = not use_stages
             if use_stages:
                 print("已切换到分阶段脚本模式")
@@ -932,6 +1016,13 @@ def interactive_mode(agent: AbaqusAgent, execute_abaqus: bool = False, use_stage
                 with open(demand_path, 'w', encoding='utf-8') as f:
                     json.dump(task_plan, f, ensure_ascii=False, indent=2)
                 print("需求文件已保存: " + str(demand_path))
+                
+                use_skill = planner.generate_use_skill(task_plan)
+                use_skill_path = agent.workspace / "use_skill.json"
+                with open(use_skill_path, 'w', encoding='utf-8') as f:
+                    json.dump(use_skill, f, ensure_ascii=False, indent=2)
+                # 保存Skill文件索引
+                print("Skill文件索引已保存: " + str(use_skill_path))
                 
                 print(json.dumps(task_plan, indent=2, ensure_ascii=False))
                 
@@ -977,6 +1068,12 @@ def interactive_mode(agent: AbaqusAgent, execute_abaqus: bool = False, use_stage
                             json.dump(task_plan, f, ensure_ascii=False, indent=2)
                         print("需求文件已更新: " + str(demand_path))
                         
+                        with open(demand_path, 'r', encoding='utf-8') as f:
+                            updated_demand = json.load(f)
+                        print("\n=== Updated Demand.json ===")
+                        print(json.dumps(updated_demand, indent=2, ensure_ascii=False))
+                        print("===========================\n")
+                        
                         adjustment_count += 1
                         print("\n已进行 " + str(adjustment_count) + " 轮参数调整")
                         print("\n请确认以上仿真参数是否正确?")
@@ -998,11 +1095,11 @@ def interactive_mode(agent: AbaqusAgent, execute_abaqus: bool = False, use_stage
                 print("\n生成的脚本:")
                 for module, script_path in results.get("scripts", {}).items():
                     print("  - " + module + ": " + Path(script_path).name)
-                print("\n仿真任务已完成。")
+                print("\n任务结束。")
                 break
             else:
                 agent.run_full_workflow(user_input, execute_abaqus=execute_abaqus)
-                print("\n仿真任务已完成。")
+                print("\n任务结束。")
                 break
         except Exception as e:
             print("错误: " + str(e))
@@ -1016,7 +1113,7 @@ ABAQUS Agent 帮助:
 命令:
   help          - 显示此帮助信息
   quit/exit/q   - 退出程序
-  stages        - 切换分阶段/统一脚本模式
+  stages/unified  - 切换分阶段/统一脚本模式
 
 使用示例:
   "创建一个长度为10米的简支梁，截面为0.2x0.4米，承受100kN集中荷载"

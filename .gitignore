@@ -5,3 +5,4 @@ workspace/*
 !workspace/.gitkeep
 .env
 *.log
+test_abqpy/
